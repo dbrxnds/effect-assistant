@@ -163,7 +163,9 @@ const runCall = Effect.fnUntraced(function* <R>(tools: Toolkits.Tools<R>, call: 
 
     const result = yield* tools.run(call)
 
-    yield* Telemetry.toolOutput(result.result)
+    yield* Telemetry.toolOutput(
+      result.modelOutput !== undefined ? Prompt.toolModelOutputToText(result.modelOutput) : result.result
+    )
 
     return result
   }).pipe(

@@ -8,7 +8,7 @@
 import * as PgClient from "@effect/sql-pg/PgClient"
 import * as ChatLog from "effect-assistant/ChatLog"
 import * as Config from "effect/Config"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -19,7 +19,6 @@ import * as RunnerAddress from "effect/cluster/RunnerAddress"
 import type * as Sharding from "effect/cluster/Sharding"
 import * as SingleRunner from "effect/cluster/SingleRunner"
 import * as TestRunner from "effect/cluster/TestRunner"
-import { createHash, randomBytes } from "node:crypto"
 import * as Chats from "./Chats.ts"
 import * as LiveOrders from "./LiveOrders.ts"
 
@@ -48,17 +47,6 @@ const layerPg = (url: string, maxConnections: number) =>
     connectTimeout: "10 seconds"
   })
 
-const digestName = (algorithm: Crypto.DigestAlgorithm) =>
-  ({ "SHA-1": "sha1", "SHA-256": "sha256", "SHA-384": "sha384", "SHA-512": "sha512" })[algorithm]
-
-const layerNodeCrypto = Layer.sync(Crypto.Crypto, () =>
-  Crypto.make({
-    randomBytes: (size) => randomBytes(size),
-    digest: (algorithm, data) =>
-      Effect.sync(() => new Uint8Array(createHash(digestName(algorithm)).update(data).digest()))
-  })
-)
-
 // ChatLog.layerSql() expects its table; the demo creates it on start, an app would migrate it.
 const layerChatLogTable = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -80,7 +68,7 @@ const layerChatLogTable = Layer.effectDiscard(
 const layerSqlRunner = SingleRunner.layer({
   runnerStorage: "sql",
   shardingConfig: { runnerAddress: Option.some(RunnerAddress.make("127.0.0.1", 34431)) }
-}).pipe(Layer.provide(layerNodeCrypto))
+}).pipe(Layer.provide(Digest.layerWebCrypto))
 
 type Services =
   | ChatLog.ChatLog

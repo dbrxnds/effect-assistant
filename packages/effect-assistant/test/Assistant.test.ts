@@ -347,14 +347,14 @@ describe("specialist runs", () => {
 
         if (last.includes("Ontario")) return Scripted.reply("It's in Ontario.")
 
+        if (Option.isSome(Scripted.lastResult(request, "message_specialist"))) return Scripted.wait()
+
         if (last.includes("Ottawa")) {
           return [
             Scripted.call("message_specialist", { runId, message: "Which province is it in?" }),
             Scripted.call("message_specialist", { runId, message: "Just the province." })
           ]
         }
-
-        if (Option.isSome(Scripted.lastResult(request, "message_specialist"))) return Scripted.wait()
 
         return hasCalled(request, "spawn_specialist")
           ? Scripted.reply("Asking research.")
@@ -366,12 +366,20 @@ describe("specialist runs", () => {
             ]
       }
 
+      const SlowResearchLive = Research.toLayer((turn) =>
+        Stream.fromEffectDrain(Effect.sleep("10 millis")).pipe(Stream.concat(turn.run({ instructions: "Answer." })))
+      )
+
+      const slowResearchHandlers = ResearchAssistant.toLayer(simple({ instructions })).pipe(
+        Layer.provide(SlowResearchLive)
+      )
+
       const entries = yield* Effect.gen(function* () {
         const chat = yield* newChat
         yield* (yield* ResearchAssistant).submit(chat, say("What's the capital of Canada?"))
 
         return yield* collectUntil(ResearchAssistant, chat, (es) => text(es).includes("ontario") && notWorking(es))
-      }).pipe(Effect.provide(runMemory(researchHandlers, Scripted.layer(script))))
+      }).pipe(Effect.provide(runMemory(slowResearchHandlers, Scripted.layer(script))))
 
       expect(failures(entries), traceEntries(entries)).toEqual([])
       expect(statuses(entries).toSorted()).toEqual(["continued", "started", "steered"])

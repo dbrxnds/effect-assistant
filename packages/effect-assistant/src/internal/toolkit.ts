@@ -1,5 +1,5 @@
 import * as AiError from "effect/ai/AiError"
-import type * as Prompt from "effect/ai/Prompt"
+import * as Prompt from "effect/ai/Prompt"
 import type * as Tool from "effect/ai/Tool"
 import type * as Toolkit from "effect/ai/Toolkit"
 import * as Cause from "effect/Cause"
@@ -24,6 +24,7 @@ export interface CallResult {
   readonly result: Schema.Json
   readonly reason?: string | undefined
   readonly full?: Schema.Json | undefined
+  readonly modelOutput?: ReadonlyArray<Prompt.ToolModelOutputPart> | undefined
   readonly resultId?: string | undefined
 }
 
@@ -125,10 +126,6 @@ const repairParams = Effect.fnUntraced(function* (tool: Tool.Any | undefined, pa
   return (yield* decodes(parsed.value)) ? parsed.value : params
 })
 
-// The toolkit decodes the params with the tool's schema before its handler sees them, and a call whose params don't
-// fit fails with a validation error the model reads: the model's JSON is what `handle` takes.
-const isParams = <T>(params: unknown): params is Tool.ParametersEncoded<T> => params !== undefined
-
 // Every failure is the call's result, for the model to read. With `failureMode: "return"` the toolkit encodes the
 // tool's own failure with its schema first. A handler that dies is reported, and the model reads that the call
 // failed, so one broken tool doesn't end the turn.
@@ -141,11 +138,7 @@ export const runNative = Effect.fnUntraced(function* <T extends Record<string, T
 
   if (!hasTool(toolkit, name)) return failed(`No tool named ${call.name}.`, "ToolNotFoundError")
 
-  const params: unknown = yield* repairParams(toolNamed(toolkit, call.name), call.params)
-
-  if (!isParams<T[keyof T]>(params)) {
-    return failed(`Invalid parameters for ${call.name}.`, "ToolParameterValidationError")
-  }
+  const params = yield* repairParams(toolNamed(toolkit, call.name), call.params)
 
   return yield* Effect.gen(function* () {
     const results = yield* toolkit.handle<keyof T>(name, params, call.id)
@@ -161,6 +154,10 @@ export const runNative = Effect.fnUntraced(function* <T extends Record<string, T
         if (result.isFailure) return failure(toJson(result.encodedResult))
 
         const full = toJson(result.encodedResult)
+
+        if (result.modelOutput !== undefined) {
+          return { outcome: "success", result: full, modelOutput: result.modelOutput }
+        }
 
         return Option.match(view, {
           onNone: () => ({ outcome: "success", result: full }),
@@ -233,11 +230,33 @@ export const resultIdOf = (callId: string): string => `r-${Uuid.fromKey(`result:
 
 const decodeJsonObject = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
+const decodeJsonObjectFromString = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+)
+
+const modelOutputWithResultId = (
+  parts: ReadonlyArray<Prompt.ToolModelOutputPart>,
+  resultId: string
+): ReadonlyArray<Prompt.ToolModelOutputPart> => {
+  if (parts.length === 1 && parts[0]?.type === "text") {
+    const parsed = decodeJsonObjectFromString(parts[0].text)
+
+    if (Option.isSome(parsed)) {
+      return [Prompt.textPart({ text: JSON.stringify({ resultId, ...parsed.value }) })]
+    }
+  }
+
+  return [Prompt.textPart({ text: `resultId: ${resultId}` }), ...parts]
+}
+
 const withResultId = (result: CallResult, resultId: string): CallResult => {
   if (result.outcome === "failure") return result
 
   const read = result.result
   const fields = Array.isArray(read) ? Option.none() : decodeJsonObject(read)
+
+  const modelOutput =
+    result.modelOutput === undefined ? undefined : modelOutputWithResultId(result.modelOutput, resultId)
 
   return {
     ...result,
@@ -246,6 +265,7 @@ const withResultId = (result: CallResult, resultId: string): CallResult => {
       onSome: (object) => ({ resultId, ...object })
     }),
     full: result.full ?? read,
+    modelOutput,
     resultId
   }
 }
