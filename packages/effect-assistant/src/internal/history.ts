@@ -23,6 +23,7 @@ export const toolMessage = (result: AssistantEvent.ToolResult): Prompt.ToolMessa
         name: result.tool,
         isFailure: result.outcome === "failure",
         result: result.result,
+        modelOutput: result.modelOutput,
         providerExecuted: false
       })
     ]
@@ -109,8 +110,11 @@ const finishedText = (
 const answerText = (answer: AssistantEvent.BlockAnswer) =>
   `<answer message="${answer.messageId}" kind="${answer.kind}">\nThe user answered with the block on your message ${answer.messageId}.\n${toJsonText(answer.value)}\n</answer>`
 
+const modelOutputText = (result: AssistantEvent.ToolResult) =>
+  result.modelOutput !== undefined ? Prompt.toolModelOutputToText(result.modelOutput) : toJsonText(result.result)
+
 const resultText = (result: AssistantEvent.ToolResult) =>
-  `<result tool="${result.tool}" call="${result.callId}" outcome="${result.outcome}">\nThe result of a call from earlier in this chat.\n${toJsonText(result.result)}\n</result>`
+  `<result tool="${result.tool}" call="${result.callId}" outcome="${result.outcome}">\nThe result of a call from earlier in this chat.\n${modelOutputText(result)}\n</result>`
 
 /** @internal */
 export const awaitingApprovalOutput =
@@ -120,7 +124,7 @@ const awaitingText = (request: AssistantEvent.ApprovalRequested) =>
   `<approval tool="${request.tool}" call="${request.callId}" status="pending">\nYour call to ${request.tool} from earlier in this chat waits for the user's approval.\n${toJsonText(request.params)}\n</approval>`
 
 const approvedText = (result: AssistantEvent.ToolResult) =>
-  `<result tool="${result.tool}" call="${result.callId}" outcome="${result.outcome}">\nThe user approved your call to ${result.tool} from earlier in this chat, and it ran.\n${toJsonText(result.result)}\n</result>`
+  `<result tool="${result.tool}" call="${result.callId}" outcome="${result.outcome}">\nThe user approved your call to ${result.tool} from earlier in this chat, and it ran.\n${modelOutputText(result)}\n</result>`
 
 const rejectedText = (decision: AssistantEvent.ApprovalDecision, tool: string) =>
   `<approval tool="${tool}" call="${decision.callId}" decision="rejected">\nThe user rejected your call to ${tool}; it didn't run.${decision.reason === undefined ? "" : `\nTheir reason: ${decision.reason}`}\n</approval>`

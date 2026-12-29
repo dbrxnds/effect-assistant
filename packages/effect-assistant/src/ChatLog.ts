@@ -8,6 +8,7 @@
  *
  * @since 0.1.0
  */
+import * as Arr from "effect/Array"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -262,6 +263,8 @@ export const layerSql = (options?: SqlOptions): Layer.Layer<ChatLog, never, SqlC
               return { chat_id: chatId, sequence: entry.sequence, at: DateTime.toEpochMillis(entry.at), event }
             })
           )
+
+          if (!Arr.isArrayNonEmpty(rows)) return
 
           yield* sql`INSERT INTO ${table} ${sql.insert(rows)}`
         }, Effect.orDie),

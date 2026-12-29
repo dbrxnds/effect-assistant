@@ -8,6 +8,7 @@
  *
  * @since 0.1.0
  */
+import * as Prompt from "effect/ai/Prompt"
 import * as Response from "effect/ai/Response"
 import type * as DateTime from "effect/DateTime"
 import * as Predicate from "effect/Predicate"
@@ -344,6 +345,8 @@ export class ToolResult extends Schema.TaggedClass<ToolResult>()("ToolResult", {
   result: Schema.Json,
   reason: Schema.optional(Schema.String),
   full: Schema.optional(Schema.Json),
+  /** Model-facing output from Effect's `Tool.toModelOutput` or `HandlerContext.modelOutput`. */
+  modelOutput: Schema.optional(Schema.Array(Prompt.ToolModelOutputPart)),
   /** The id the model passes in a `tool_result` block to show this result. */
   resultId: Schema.optional(Schema.String)
 }) {}
